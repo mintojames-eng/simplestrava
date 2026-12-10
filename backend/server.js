@@ -10,8 +10,32 @@ dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const MONGODB_URI = process.env.MONGODB_URI;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
+
+let connectionPromise = null;
+
+/**
+ * Reuse cached MongoDB connection across both local server and Vercel Functions.
+ */
+async function ensureDatabaseConnection() {
+  if (mongoose.connection.readyState === 1) {
+    return true;
+  }
+
+  const uri = process.env.MONGODB_URI;
+  if (!uri) {
+    return false;
+  }
+
+  if (!connectionPromise) {
+    connectionPromise = mongoose.connect(uri).finally(() => {
+      connectionPromise = null;
+    });
+  }
+
+  await connectionPromise;
+  return mongoose.connection.readyState === 1;
+}
 
 // Middleware
 app.use(
@@ -22,12 +46,32 @@ app.use(
 app.use(express.json());
 
 // Health check endpoint
-app.get('/api/health', (req, res) => {
-  const dbReady = mongoose.connection.readyState === 1;
-  return res.status(dbReady ? 200 : 503).json({
-    status: dbReady ? 'ok' : 'degraded',
-    database: dbReady ? 'connected' : 'disconnected'
-  });
+app.get('/api/health', async (req, res) => {
+  try {
+    const dbReady = await ensureDatabaseConnection();
+    return res.status(dbReady ? 200 : 503).json({
+      status: dbReady ? 'ok' : 'degraded',
+      database: dbReady ? 'connected' : 'disconnected'
+    });
+  } catch (_error) {
+    return res.status(503).json({
+      status: 'degraded',
+      database: 'disconnected'
+    });
+  }
+});
+
+// Ensure MongoDB connection before handling activity CRUD requests
+app.use('/api/activities', async (req, res, next) => {
+  try {
+    const dbReady = await ensureDatabaseConnection();
+    if (!dbReady) {
+      return res.status(503).json({ message: 'Database connection is not configured.' });
+    }
+    return next();
+  } catch (_error) {
+    return res.status(503).json({ message: 'Unable to connect to the database.' });
+  }
 });
 
 // Activity REST API routes
@@ -38,7 +82,7 @@ app.use('/api', (req, res) => {
   return res.status(404).json({ message: 'Requested endpoint was not found.' });
 });
 
-// Serve built React frontend in single-server production mode when frontend/dist exists
+// Serve built React frontend when frontend/dist exists (single-server mode)
 const frontendDistPath = path.resolve(__dirname, '../frontend/dist');
 if (fs.existsSync(frontendDistPath)) {
   app.use(express.static(frontendDistPath));
@@ -61,13 +105,14 @@ app.use((err, req, res, _next) => {
 });
 
 async function startServer() {
-  if (!MONGODB_URI) {
+  const uri = process.env.MONGODB_URI;
+  if (!uri) {
     console.error('Missing MONGODB_URI environment variable. Please configure backend/.env.');
     process.exit(1);
   }
 
   try {
-    await mongoose.connect(MONGODB_URI);
+    await ensureDatabaseConnection();
     console.log('Connected to MongoDB');
     app.listen(PORT, () => {
       console.log(`ActiveTrack API server running on port ${PORT}`);
@@ -78,9 +123,11 @@ async function startServer() {
   }
 }
 
-// Export app for testing and start server only when run directly
 if (require.main === module) {
   startServer();
 }
 
-module.exports = { app, startServer };
+// Export app as default for Vercel Express entrypoint while preserving named helpers
+app.app = app;
+app.startServer = startServer;
+module.exports = app;
