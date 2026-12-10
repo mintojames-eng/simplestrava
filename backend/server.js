@@ -28,9 +28,11 @@ async function ensureDatabaseConnection() {
   }
 
   if (!connectionPromise) {
-    connectionPromise = mongoose.connect(uri).finally(() => {
-      connectionPromise = null;
-    });
+    connectionPromise = mongoose
+      .connect(uri, { serverSelectionTimeoutMS: 5000 })
+      .finally(() => {
+        connectionPromise = null;
+      });
   }
 
   await connectionPromise;
@@ -53,7 +55,8 @@ app.get('/api/health', async (req, res) => {
       status: dbReady ? 'ok' : 'degraded',
       database: dbReady ? 'connected' : 'disconnected'
     });
-  } catch (_error) {
+  } catch (error) {
+    console.error('Health check MongoDB error:', error.message);
     return res.status(503).json({
       status: 'degraded',
       database: 'disconnected'
@@ -69,7 +72,8 @@ app.use('/api/activities', async (req, res, next) => {
       return res.status(503).json({ message: 'Database connection is not configured.' });
     }
     return next();
-  } catch (_error) {
+  } catch (error) {
+    console.error('API MongoDB error:', error.message);
     return res.status(503).json({ message: 'Unable to connect to the database.' });
   }
 });
