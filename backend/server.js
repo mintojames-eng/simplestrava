@@ -22,7 +22,7 @@ async function ensureDatabaseConnection() {
     return true;
   }
 
-  const uri = process.env.MONGODB_URI;
+  const uri = process.env.MONGODB_URI || process.env.MONGODB_UR_MONGODB_URI;
   if (!uri) {
     return false;
   }
@@ -109,7 +109,7 @@ app.use((err, req, res, _next) => {
 });
 
 async function startServer() {
-  const uri = process.env.MONGODB_URI;
+  const uri = process.env.MONGODB_URI || process.env.MONGODB_UR_MONGODB_URI;
   if (!uri) {
     console.error('Missing MONGODB_URI environment variable. Please configure backend/.env.');
     process.exit(1);
