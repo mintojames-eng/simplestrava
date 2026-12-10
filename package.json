@@ -1,0 +1,10 @@
+{
+  "name": "activetrack",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ActiveTrack full-stack fitness activity platform",
+  "scripts": {
+    "build": "npm install --prefix backend && npm install --prefix frontend && npm run build --prefix frontend",
+    "start": "node backend/server.js"
+  }
+}

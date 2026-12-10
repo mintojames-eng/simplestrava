@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
@@ -32,9 +34,22 @@ app.get('/api/health', (req, res) => {
 app.use('/api/activities', activityRoutes);
 
 // 404 handler for unknown API routes
-app.use((req, res) => {
+app.use('/api', (req, res) => {
   return res.status(404).json({ message: 'Requested endpoint was not found.' });
 });
+
+// Serve built React frontend in single-server production mode when frontend/dist exists
+const frontendDistPath = path.resolve(__dirname, '../frontend/dist');
+if (fs.existsSync(frontendDistPath)) {
+  app.use(express.static(frontendDistPath));
+  app.get('*', (req, res) => {
+    return res.sendFile(path.join(frontendDistPath, 'index.html'));
+  });
+} else {
+  app.use((req, res) => {
+    return res.status(404).json({ message: 'Requested endpoint was not found.' });
+  });
+}
 
 // Centralized error handler (never expose technical stack traces to clients)
 app.use((err, req, res, _next) => {
